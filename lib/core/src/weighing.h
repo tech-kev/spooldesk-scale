@@ -52,6 +52,7 @@ class Weighing {
   bool hasSaved_ = false;
   bool offsetDirty_ = false;
   bool zeroed_ = false;
+  uint32_t waitingSince_ = 0;
 
   int32_t rawRing_[kMedian] = {};
   int rawCount_ = 0, rawPos_ = 0;

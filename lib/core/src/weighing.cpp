@@ -11,6 +11,7 @@ constexpr float kBootLoad = 50.0f;   // so viel mehr als beim letzten Nullpunkt:
 constexpr float kZeroBand = 5.0f;    // Drift, die automatisch ausgeglichen wird
 constexpr uint32_t kZeroAfterMs = 3000;
 constexpr uint32_t kJobTimeoutMs = 6000;
+constexpr uint32_t kBootWaitMs = 8000;  // danach auch mit unruhigem Sensor weitermachen
 constexpr uint32_t kFaultMs = 2000;
 constexpr double kMinCalCounts = 2000;  // weniger Unterschied heißt: Es liegt kein Gewicht auf
 }  // namespace
@@ -144,7 +145,8 @@ void Weighing::addSample(uint32_t ms, int32_t raw, bool tagPresent) {
 
   if (!zeroed_) {
     // Einschalten: nullen, außer es liegt offensichtlich schon etwas auf
-    if (stable_) {
+    if (!waitingSince_) waitingSince_ = ms ? ms : 1;
+    if (stable_ || (winCount_ == kWindow && ms - waitingSince_ > kBootWaitMs)) {
       const float load = hasSaved_ ? static_cast<float>((mean - savedOffset_) / factor_) : 0.0f;
       if (hasSaved_ && load > kBootLoad) {
         offset_ = savedOffset_;

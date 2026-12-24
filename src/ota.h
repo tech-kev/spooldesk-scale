@@ -3,9 +3,11 @@
 
 #include <functional>
 
+#include "boot_policy.h"
+
 // Updates mit Prüfung und automatischem Zurück zur alten Version (docs/PROTOKOLL.md, Abschnitt Update).
 namespace ota {
-void bootCheck();             // ganz am Anfang von setup()
+BootMode bootCheck();         // ganz am Anfang von setup(), nach diag::bootCheck()
 void confirm();               // neue Firmware läuft: nicht mehr zurückrollen
 void tick(uint32_t ms);       // rollt nach 10 Minuten ohne Bestätigung zurück
 bool pending();

@@ -2,6 +2,7 @@
 #include <esp_task_wdt.h>
 
 #include "config.h"
+#include "diag.h"
 #include "ota.h"
 #include "shared.h"
 
@@ -17,19 +18,24 @@ Guarded<NetSnap> gNet;
 QueueHandle_t gScaleCommands;
 QueueHandle_t gScaleResults;
 volatile uint32_t gNetBeat = 0;
+bool gSafeMode = false;
 
 void setup() {
   Serial.begin(115200);
   Serial.println("\nSpoolDesk-Waage");
-  ota::bootCheck();
+  diag::bootCheck();
+  gSafeMode = ota::bootCheck() != BootMode::Normal;
+  if (gSafeMode) Serial.println("Notbetrieb: ohne NFC-Leser und Waagensensor");
+  diag::step(diag::Main, 1);
 
   gScaleCommands = xQueueCreate(4, sizeof(ScaleCommand));
   gScaleResults = xQueueCreate(8, sizeof(ScaleResult));
   esp_task_wdt_init(15, true);
 
-  xTaskCreatePinnedToCore(scaleTask, "scale", 6144, nullptr, 3, nullptr, 1);
+  if (!gSafeMode) xTaskCreatePinnedToCore(scaleTask, "scale", 6144, nullptr, 3, nullptr, 1);
   xTaskCreatePinnedToCore(frontTask, "front", 8192, nullptr, 2, nullptr, 1);
   xTaskCreatePinnedToCore(netTask, "net", 12288, nullptr, 1, nullptr, 0);
+  diag::step(diag::Main, 2);
 }
 
 void loop() {

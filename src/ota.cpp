@@ -11,6 +11,7 @@
 #include <memory>
 
 #include "config.h"
+#include "diag.h"
 #include "marker.h"
 
 // Kennung im Image: verhindert, dass eine fremde Datei als Waagen-Firmware installiert wird. bootCheck() gibt sie aus,
@@ -57,10 +58,23 @@ void rollback() {
 
 namespace ota {
 
-void bootCheck() {
+BootMode bootCheck() {
   Serial.println(kFirmwareMarker);
   Preferences p;
-  if (!p.begin(kNs, false)) return;
+  if (!p.begin(kNs, false)) return BootMode::Normal;
+  // Früh abgestürzte Starts selbst zählen, statt beim ersten Absturz vom Bootloader zurückgerollt zu werden: Ein
+  // einzelner Aussetzer schadet dann nicht, und im Notbetrieb lässt sich die Ursache auslesen.
+  uint32_t starts = p.getUInt("starts", 0);
+  if (esp_reset_reason() == ESP_RST_SW) starts = 0;  // gewollter Neustart
+  p.putUInt("starts", ++starts);
+  esp_ota_mark_app_valid_cancel_rollback();
+  const BootMode mode = bootMode(starts);
+  if (mode == BootMode::Rollback) {
+    p.putUInt("starts", 0);
+    p.end();
+    rollback();
+    return BootMode::Safe;  // es gibt keine andere Firmware
+  }
   const bool pend = p.getBool("pending", false);
   const String ver = p.isKey("ver") ? p.getString("ver", "") : String();
   const uint8_t tries = p.getUChar("tries", 0);
@@ -70,18 +84,19 @@ void bootCheck() {
   }
   if (!pend) {
     p.end();
-    return;
+    return mode;
   }
   if (ver.length() && ver != FW_VERSION) {  // Bootloader hat schon selbst zurückgerollt
     p.putBool("pending", false);
     p.end();
     report_ = "rolled_back";
-    return;
+    return mode;
   }
   p.putUChar("tries", tries + 1);
   p.end();
   pending_ = true;
   if (tries >= kMaxTries) rollback();
+  return mode;
 }
 
 void confirm() {
@@ -91,11 +106,16 @@ void confirm() {
 }
 
 void tick(uint32_t ms) {
-  // Bis hierhin rollt der Bootloader selbst zurück, sobald die neue Firmware abstürzt. Danach zählt bootCheck().
+  // Ab hier gilt der Start als gelungen
   static bool settled = false;
   if (!settled && ms > kSettledMs) {
     settled = true;
     esp_ota_mark_app_valid_cancel_rollback();
+    Preferences p;
+    if (p.begin(kNs, false)) {
+      p.putUInt("starts", 0);
+      p.end();
+    }
   }
   if (pending_ && ms > kConfirmMs) rollback();
 }

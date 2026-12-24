@@ -21,6 +21,8 @@ struct ViewInput {
   std::string notice;         // kurze Meldung, z. B. "Neustart"
   Shown show, prompt;
   bool measured = false;
+  bool safeMode = false;      // Notbetrieb nach mehreren Abstürzen
+  std::string crash;          // Grund, solange der letzte Lauf abgestürzt ist
 };
 
 struct View {

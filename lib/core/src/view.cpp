@@ -53,10 +53,19 @@ View buildView(const ViewInput& in) {
     v.l1 = in.ip;
     return v;
   }
+  if (in.safeMode) {
+    v.mode = View::Mode::Text;
+    v.title = "Notbetrieb";
+    v.l1 = in.crash;
+    v.l2 = in.wifi ? in.ip : "Kein WLAN";
+    v.alert = true;
+    return v;
+  }
   if (!in.ready) {
     v.mode = View::Mode::Text;
     v.title = "Starte";
     v.l1 = "Waage nicht berühren";
+    if (!in.crash.empty()) v.l2 = "Vorher: " + in.crash;
     return v;
   }
   if (in.tag) {

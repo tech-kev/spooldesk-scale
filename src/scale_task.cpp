@@ -3,6 +3,7 @@
 #include <esp_task_wdt.h>
 
 #include "config.h"
+#include "diag.h"
 #include "shared.h"
 #include "store.h"
 #include "weighing.h"
@@ -29,6 +30,7 @@ void answer(const char* id, bool ok, const char* err) {
 
 void scaleTask(void*) {
   esp_task_wdt_add(nullptr);
+  diag::step(diag::Scale, 1);
   HX711 hx;
   hx.begin(PIN_HX711_DOUT, PIN_HX711_SCK);
   Weighing w;
@@ -40,6 +42,8 @@ void scaleTask(void*) {
   delay(20);
   const bool touch = digitalRead(PIN_TOUCH) == LOW;
   bool touched = false;
+
+  diag::step(diag::Scale, 2);
 
   char jobId[24] = "";
   bool calibrating = false;

@@ -61,6 +61,7 @@ extern Guarded<TagSnap> gTag;
 extern Guarded<NetSnap> gNet;
 extern QueueHandle_t gScaleCommands;
 extern QueueHandle_t gScaleResults;
+extern bool gSafeMode;               // steht vor dem Start der Tasks fest
 extern volatile uint32_t gNetBeat;  // Lebenszeichen der Netz-Task
 
 void scaleTask(void*);

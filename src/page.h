@@ -25,6 +25,7 @@ async function info(){try{const d=await(await fetch('/info')).json();
 const r=[['Firmware',d.fw],['SpoolDesk',d.online?'verbunden':d.paired?'nicht erreichbar':'nicht gekoppelt'],['Adresse',d.server||'–'],
 ['Gewicht',d.scale?d.g+' g':'Sensor antwortet nicht'],['Kalibriert',d.cal?'ja':'nein'],['NFC-Leser',d.nfc?'ok':'gestört'],
 ['WLAN',d.rssi+' dBm'],['Läuft seit',Math.round(d.up/60)+' min'],['Letzter Start',d.reset]];
+if(d.safe)r.push(['Notbetrieb','ohne NFC-Leser und Waagensensor']);if(d.crash)r.push(['Letzter Absturz',d.crash]);
 $('#i').replaceChildren(...r.flatMap(([k,v])=>{const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=v;return[a,b]}))}catch(e){}}
 info();setInterval(info,3000);
 $('#c').onclick=async()=>{await fetch('/code',{method:'POST'});m('Der Code steht jetzt 2 Minuten auf dem Display.')};

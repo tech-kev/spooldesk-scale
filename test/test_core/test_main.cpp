@@ -11,6 +11,7 @@
 #include "session.h"
 #include "tag_tracker.h"
 #include "view.h"
+#include "boot_policy.h"
 #include "weighing.h"
 
 void setUp() {}
@@ -150,6 +151,25 @@ void test_calibration() {
   TEST_ASSERT_FLOAT_WITHIN(1.0f, 430.0f, b.w.factor());
   b.run(1000, 2500);
   TEST_ASSERT_INT_WITHIN(2, 1000, b.w.shown());
+}
+
+void test_noisy_sensor_does_not_block_boot() {
+  Weighing w;
+  w.begin(430.0f, true, 0, true);
+  uint32_t ms = 100;
+  for (int i = 0; i < 60; ++i, ms += 100) w.addSample(ms, 100000 + ((i / 5) % 2 ? 2150 : -2150), false);
+  TEST_ASSERT_FALSE(w.ready());
+  for (int i = 0; i < 60; ++i, ms += 100) w.addSample(ms, 100000 + ((i / 5) % 2 ? 2150 : -2150), false);
+  TEST_ASSERT_TRUE(w.ready());
+  TEST_ASSERT_INT_WITHIN(12, 0, w.shown());
+}
+
+void test_boot_policy() {
+  TEST_ASSERT_TRUE(bootMode(1) == BootMode::Normal);
+  TEST_ASSERT_TRUE(bootMode(2) == BootMode::Normal);
+  TEST_ASSERT_TRUE(bootMode(3) == BootMode::Safe);
+  TEST_ASSERT_TRUE(bootMode(5) == BootMode::Safe);
+  TEST_ASSERT_TRUE(bootMode(6) == BootMode::Rollback);
 }
 
 void test_calibration_without_weight() {
@@ -476,6 +496,8 @@ int main() {
   RUN_TEST(test_job_reports_missing_sensor);
   RUN_TEST(test_calibration);
   RUN_TEST(test_calibration_without_weight);
+  RUN_TEST(test_noisy_sensor_does_not_block_boot);
+  RUN_TEST(test_boot_policy);
   RUN_TEST(test_auto_zero_only_without_tag);
   RUN_TEST(test_fast_converter);
   RUN_TEST(test_uid_format_matches_spoolman);

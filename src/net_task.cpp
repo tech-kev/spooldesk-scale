@@ -12,6 +12,7 @@
 #include <memory>
 
 #include "config.h"
+#include "diag.h"
 #include "marker.h"
 #include "ota.h"
 #include "page.h"
@@ -44,19 +45,6 @@ String code;
 int codeTries = 0;
 uint32_t codeUntil = 0;
 uint32_t lastOnline = 0;
-
-const char* resetReason() {
-  switch (esp_reset_reason()) {
-    case ESP_RST_POWERON: return "Strom an";
-    case ESP_RST_SW: return "Neustart";
-    case ESP_RST_PANIC: return "Absturz";
-    case ESP_RST_INT_WDT:
-    case ESP_RST_TASK_WDT:
-    case ESP_RST_WDT: return "Watchdog";
-    case ESP_RST_BROWNOUT: return "Unterspannung";
-    default: return "unbekannt";
-  }
-}
 
 void newCode() {
   char buf[7];
@@ -232,7 +220,13 @@ void handleInfo() {
   d["nfc"] = t.nfcOk;
   d["rssi"] = WiFi.RSSI();
   d["up"] = millis() / 1000;
-  d["reset"] = resetReason();
+  d["reset"] = diag::resetReason();
+  d["crash"] = diag::report();
+  d["safe"] = gSafeMode;
+  d["heap"] = ESP.getFreeHeap();
+  d["heap_min"] = ESP.getMinFreeHeap();
+  d["raw_bad"] = w.badSamples;
+  d["nfc_resets"] = t.resets;
   reply(200, d);
 }
 
@@ -401,11 +395,15 @@ void updateSnap(uint32_t ms) {
 
 void netTask(void*) {
   gNetBeat = millis() | 1;
+  diag::step(diag::Net, 1);
   server = store::loadServer();
   const uint32_t boot = store::nextBoot();
 
+  delay(300);  // Display ist fertig aufgebaut, bevor das Funkmodul Strom zieht
+  diag::step(diag::Net, 2);
   WiFi.setHostname("spooldesk-waage");
   WiFi.mode(WIFI_STA);
+  diag::step(diag::Net, 3);
   WiFi.setAutoReconnect(true);
   WiFi.setSleep(false);
   deviceId = WiFi.macAddress();
@@ -414,10 +412,11 @@ void netTask(void*) {
   newCode();
   if (!haveCredentials()) runPortal();
   WiFi.begin();
+  diag::step(diag::Net, 4);
 
   info.id = deviceId.c_str();
   info.fw = FW_VERSION;
-  info.reset = resetReason();
+  info.reset = diag::resetReason();
   info.boot = boot;
   ws.onEvent(onSocket);
   bool started = false;
@@ -430,8 +429,11 @@ void netTask(void*) {
       if (!started) {
         started = true;
         lastOnline = ms;
+        diag::step(diag::Net, 5);
         startWeb();
+        diag::step(diag::Net, 6);
         startSocket();
+        diag::step(diag::Net, 7);
       }
       web.handleClient();
       if (wsStarted) ws.loop();

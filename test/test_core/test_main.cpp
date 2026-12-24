@@ -12,6 +12,7 @@
 #include "tag_tracker.h"
 #include "view.h"
 #include "boot_policy.h"
+#include "heartbeat.h"
 #include "pn532_link.h"
 #include "weighing.h"
 
@@ -182,6 +183,14 @@ void test_calibration_without_weight() {
   b.run(0, 3000);
   TEST_ASSERT_TRUE(Weighing::Outcome::TooLight == b.w.takeOutcome());
   TEST_ASSERT_FLOAT_WITHIN(0.1f, 430.0f, b.w.factor());
+}
+
+void test_heartbeat() {
+  TEST_ASSERT_FALSE(stalled(5000, 0, 120000));         // Task noch nicht gestartet
+  TEST_ASSERT_FALSE(stalled(8000, 8001, 120000));      // Lebenszeichen aus derselben Millisekunde (millis() | 1)
+  TEST_ASSERT_FALSE(stalled(130000, 10001, 120000));
+  TEST_ASSERT_TRUE(stalled(130002, 10001, 120000));
+  TEST_ASSERT_FALSE(stalled(0x10, 0xFFFFFFF1u, 120000));  // millis() läuft nach 49 Tagen über
 }
 
 void test_auto_zero_only_without_tag() {
@@ -589,6 +598,7 @@ int main() {
   RUN_TEST(test_calibration_without_weight);
   RUN_TEST(test_noisy_sensor_does_not_block_boot);
   RUN_TEST(test_boot_policy);
+  RUN_TEST(test_heartbeat);
   RUN_TEST(test_auto_zero_only_without_tag);
   RUN_TEST(test_fast_converter);
   RUN_TEST(test_uid_format_matches_spoolman);

@@ -3,6 +3,7 @@
 
 #include "config.h"
 #include "diag.h"
+#include "heartbeat.h"
 #include "ota.h"
 #include "shared.h"
 
@@ -41,8 +42,7 @@ void setup() {
 void loop() {
   // Letztes Netz: Hängt die Netz-Task trotz aller Zeitlimits, hilft nur ein Neustart
   delay(1000);
-  const uint32_t beat = gNetBeat;
-  if (beat != 0 && millis() - beat > 120000) {
+  if (stalled(millis(), gNetBeat, 120000)) {
     Serial.println("Netz-Task hängt, Neustart");
     ESP.restart();
   }

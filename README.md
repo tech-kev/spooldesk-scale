@@ -20,8 +20,9 @@ Unverändert gegenüber FilaMan:
 ## Umstieg von FilaMan
 
 1. SpoolDesk mit Unterstützung für die neue Waage deployen.
-2. `http://<waage>/upgrade` öffnen und `spooldesk-scale-<version>.bin` hochladen (liegt in SpoolDesk unter
-   Einstellungen → Waage zum Herunterladen). WLAN und Kalibrierung bleiben erhalten.
+2. Firmware in SpoolDesk unter Einstellungen → Waage herunterladen und auf `http://<waage>/upgrade` bei „Firmware
+   Update“ hochladen. FilaMan nimmt nur Dateinamen an, die mit `upgrade_filaman_firmware_` beginnen, SpoolDesk
+   benennt den Download deshalb so. WLAN und Kalibrierung bleiben erhalten.
 3. Die Waage zeigt IP und Code. In SpoolDesk unter Einstellungen → Waage koppeln.
 
 Klappt etwas nicht, lässt sich jede Firmware per USB einspielen: `pio run -e esp32dev -t upload`.

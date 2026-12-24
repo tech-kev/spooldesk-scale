@@ -76,6 +76,7 @@ class Session {
   void sendHello();
   void sendTag();
   void sendStatus(uint32_t ms);
+  int health() const;
   void sendMeasure(uint32_t ms, Measure& m);
   void checkMeasure(uint32_t ms);
   void queueMeasure(uint32_t ms);
@@ -85,6 +86,7 @@ class Session {
   DeviceInfo info_;
   DeviceStatus status_;
   bool socket_ = false, online_ = false;
+  int sentHealth_ = 0;
 
   bool tag_ = false;
   std::string uid_;

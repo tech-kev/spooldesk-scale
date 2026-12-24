@@ -24,6 +24,8 @@ jobs:
       - run: pip install platformio==6.2.0
       - run: pio test -e native
       - run: pio run -e esp32dev
+      - name: Kennung im Image prüfen
+        run: grep -aq 'SDSCALE1;fw=[0-9.]*;' .pio/build/esp32dev/firmware.bin
       - run: sim/build.sh
       - uses: actions/upload-artifact@v7
         with:

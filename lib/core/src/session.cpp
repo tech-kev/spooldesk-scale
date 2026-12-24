@@ -56,6 +56,7 @@ void Session::sendHello() {
   d["cal"] = status_.calibrated;
   d["auto_zero"] = status_.autoZero;
   d["ota"] = info_.ota;
+  sentHealth_ = health();
   send_(dump(d));
 }
 
@@ -67,8 +68,13 @@ void Session::sendTag() {
   send_(dump(d));
 }
 
+int Session::health() const {
+  return (status_.nfcOk ? 1 : 0) | (status_.scaleOk ? 2 : 0) | (status_.calibrated ? 4 : 0) | (status_.autoZero ? 8 : 0);
+}
+
 void Session::sendStatus(uint32_t ms) {
   statusSentMs_ = ms;
+  sentHealth_ = health();
   JsonDocument d;
   d["t"] = "status";
   d["up"] = status_.uptimeS;
@@ -246,7 +252,8 @@ void Session::tick(uint32_t ms) {
   for (auto& m : outbox_) {
     if (!m.sent || ms - m.sentMs >= kResendMs) sendMeasure(ms, m);
   }
-  if (ms - statusSentMs_ >= kStatusEveryMs) sendStatus(ms);
+  // Störungen und ihr Ende sofort melden, sonst zeigt SpoolDesk bis zu 15 s einen alten Zustand
+  if (ms - statusSentMs_ >= kStatusEveryMs || health() != sentHealth_) sendStatus(ms);
 }
 
 Shown Session::show(uint32_t) const { return show_.active ? show_ : Shown{}; }

@@ -3,3 +3,5 @@
 sim/build/
 *.bin
 *.elf
+__pycache__/
+.playwright-mcp/

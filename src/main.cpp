@@ -20,7 +20,7 @@ volatile uint32_t gNetBeat = 0;
 
 void setup() {
   Serial.begin(115200);
-  Serial.println("\nSpoolDesk-Waage " FW_VERSION);
+  Serial.println("\nSpoolDesk-Waage");
   ota::bootCheck();
 
   gScaleCommands = xQueueCreate(4, sizeof(ScaleCommand));

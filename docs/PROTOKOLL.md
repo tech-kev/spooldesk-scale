@@ -39,7 +39,7 @@ Nur `http://` wird unterstützt (Heimnetz).
 | `measure` | `id`, `place`, `uid`, `g`, `age` (Sekunden seit der Messung) | stabiles Gewicht ab 5 g mit Tag. Alle 3 s erneut, bis `ack` kommt |
 | `result` | `id`, `ok`, `err` | Antwort auf `cmd` |
 | `ota` | `pct` | Fortschritt während eines Updates |
-| `status` | `up`, `heap`, `rssi`, `nfc`, `nfc_resets`, `scale`, `scale_errors`, `cal`, `auto_zero` | alle 15 s |
+| `status` | `up`, `heap`, `rssi`, `nfc`, `nfc_resets`, `scale`, `scale_errors`, `cal`, `auto_zero` | alle 15 s und sofort, wenn sich `nfc`, `scale`, `cal` oder `auto_zero` ändert |
 
 Ändert sich das Gewicht nach einer Messung noch um mindestens 2 g und bleibt dann 2 s stabil, schickt die Waage eine neue
 `measure` mit neuer `id`. Es zählt die letzte. Ohne Verbindung hebt sie Messungen bis zu 30 Minuten auf (je Tag die letzte).

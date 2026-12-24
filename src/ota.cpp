@@ -13,8 +13,9 @@
 #include "config.h"
 #include "marker.h"
 
-// Kennung im Image: verhindert, dass eine fremde Datei als Waagen-Firmware installiert wird
-extern "C" const char kFirmwareMarker[] __attribute__((used)) = "SDSCALE1;fw=" FW_VERSION ";";
+// Kennung im Image: verhindert, dass eine fremde Datei als Waagen-Firmware installiert wird. bootCheck() gibt sie aus,
+// sonst entfernt der Linker sie als unbenutzt (scripts/release.py prüft, dass sie da ist).
+const char kFirmwareMarker[] = "SDSCALE1;fw=" FW_VERSION ";";
 
 // Überschreibt die schwache Funktion des Arduino-Kerns: Das Image gilt erst nach confirm() als gut.
 extern "C" bool verifyRollbackLater() { return true; }
@@ -57,6 +58,7 @@ void rollback() {
 namespace ota {
 
 void bootCheck() {
+  Serial.println(kFirmwareMarker);
   Preferences p;
   if (!p.begin(kNs, false)) return;
   const bool pend = p.getBool("pending", false);

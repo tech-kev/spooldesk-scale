@@ -199,6 +199,8 @@ void test_uid_format_matches_spoolman() {
 
 void test_tag_survives_missed_reads() {
   TagTracker t;
+  TEST_ASSERT_TRUE(TagTracker::Event::None == t.seen(0, B, 7));  // Störung
+  TEST_ASSERT_TRUE(TagTracker::Event::None == t.seen(0, A, 7));
   TEST_ASSERT_TRUE(TagTracker::Event::Placed == t.seen(0, A, 7));
   TEST_ASSERT_TRUE(TagTracker::Event::None == t.missed(200));
   TEST_ASSERT_TRUE(TagTracker::Event::None == t.missed(400));
@@ -210,6 +212,7 @@ void test_tag_survives_missed_reads() {
   t.missed(1400);
   TEST_ASSERT_TRUE(TagTracker::Event::Gone == t.missed(1800));
   TEST_ASSERT_FALSE(t.present());
+  t.seen(1900, A, 7);
   TEST_ASSERT_TRUE(TagTracker::Event::Placed == t.seen(2000, A, 7));
   TEST_ASSERT_EQUAL_UINT32(2, t.place());
 }
@@ -217,6 +220,7 @@ void test_tag_survives_missed_reads() {
 void test_tag_change_and_random_uid() {
   TagTracker t;
   t.seen(0, A, 7);
+  t.seen(50, A, 7);
   TEST_ASSERT_TRUE(TagTracker::Event::None == t.seen(100, B, 7));
   TEST_ASSERT_TRUE(TagTracker::Event::Placed == t.seen(200, B, 7));
   TEST_ASSERT_EQUAL_STRING("4:b:f5:3d:c7:2a:81", t.uid().c_str());
@@ -390,6 +394,19 @@ void test_weight_is_rate_limited() {
   TEST_ASSERT_TRUE(l.of("weight").back()["stable"].as<bool>());
 }
 
+void test_status_is_sent_when_health_changes() {
+  Link l;
+  l.online();
+  l.run(0, true, 1000);
+  TEST_ASSERT_EQUAL_size_t(0, l.of("status").size());
+  DeviceStatus st;
+  st.calibrated = st.scaleOk = true;
+  l.s.setStatus(st);
+  l.run(0, true, 1000);
+  TEST_ASSERT_EQUAL_size_t(1, l.of("status").size());
+  TEST_ASSERT_TRUE(l.of("status")[0]["scale"].as<bool>());
+}
+
 // ---------------------------------------------------------------- Anzeige
 void test_view_priorities() {
   ViewInput in;
@@ -474,6 +491,7 @@ int main() {
   RUN_TEST(test_commands);
   RUN_TEST(test_garbage_is_ignored);
   RUN_TEST(test_weight_is_rate_limited);
+  RUN_TEST(test_status_is_sent_when_health_changes);
   RUN_TEST(test_view_priorities);
   RUN_TEST(test_text_helpers);
   RUN_TEST(test_marker_across_chunks);

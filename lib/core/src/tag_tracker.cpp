@@ -28,7 +28,8 @@ TagTracker::Event TagTracker::seen(uint32_t ms, const uint8_t* uid, size_t len) 
     other_.clear();
     return Event::None;
   }
-  if (present_ && other_ != id) {  // anderer Tag: erst nach zweiter Sichtung wechseln
+  // Jeder neue Tag muss zweimal gleich gelesen werden: Der Treiber erkennt gestörte Antworten nicht zuverlässig
+  if (other_ != id) {
     other_ = id;
     return Event::None;
   }

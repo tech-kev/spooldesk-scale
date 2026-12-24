@@ -46,6 +46,7 @@ pio test -e native      # Wiegelogik, Tag-Erkennung, Protokoll, Anzeige-Entschei
 pio run -e esp32dev     # Firmware bauen
 sim/build.sh            # Simulator: derselbe Code ohne Hardware, Steuerung über stdin
 sim/bilder.py           # Anzeigen nach screenshots/anzeige.png rendern
+python sim/vertrag.py ~/projekte/spooldesk   # Firmware-Kern gegen echtes SpoolDesk (dessen .venv benutzen)
 ```
 
 - `lib/core` – alles ohne Hardware, getestet

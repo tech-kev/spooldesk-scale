@@ -1,0 +1,31 @@
+name: Test & Firmware
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v5
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('platformio.ini') }}
+      - run: pip install platformio==6.2.0
+      - run: pio test -e native
+      - run: pio run -e esp32dev
+      - run: sim/build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: spooldesk-scale
+          path: .pio/build/esp32dev/firmware.bin

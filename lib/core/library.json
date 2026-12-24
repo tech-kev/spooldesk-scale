@@ -1,0 +1,7 @@
+{
+  "name": "core",
+  "version": "1.0.0",
+  "description": "Hardwareunabhängige Logik der SpoolDesk-Waage",
+  "dependencies": { "bblanchon/ArduinoJson": "^7.3.0" },
+  "build": { "flags": "-std=gnu++17" }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "ui",
+  "version": "1.0.0",
+  "description": "Anzeige der SpoolDesk-Waage (128x64), zeichnet auf jedes Adafruit_GFX",
+  "dependencies": { "adafruit/Adafruit GFX Library": "1.12.1", "adafruit/Adafruit BusIO": "1.17.2" },
+  "build": { "flags": "-std=gnu++17" }
+}

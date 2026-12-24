@@ -1,0 +1,482 @@
+#include <ArduinoJson.h>
+#include <unity.h>
+
+#include "marker.h"
+
+#include <cmath>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+#include "session.h"
+#include "tag_tracker.h"
+#include "view.h"
+#include "weighing.h"
+
+void setUp() {}
+void tearDown() {}
+
+// ---------------------------------------------------------------- Wiegen
+struct Bench {
+  Weighing w;
+  uint32_t ms = 1000;
+  int32_t zero = 80000;
+  float factor = 430;
+  uint32_t step = 100;
+  int noise = 60;  // ±0,14 g
+
+  void boot(int32_t saved = 0, float cal = 430) { w.begin(cal, true, saved, true); }
+  void run(float grams, uint32_t dur, bool tag = false) {
+    for (uint32_t t = 0; t < dur; t += step) {
+      ms += step;
+      const int n = noise ? (std::rand() % (2 * noise + 1)) - noise : 0;
+      w.addSample(ms, zero + static_cast<int32_t>(grams * factor) + n, tag);
+    }
+  }
+};
+
+void test_boot_zeroes_and_weighs() {
+  Bench b;
+  b.boot();
+  TEST_ASSERT_FALSE(b.w.ready());
+  b.run(0, 3000);
+  TEST_ASSERT_TRUE(b.w.ready());
+  TEST_ASSERT_EQUAL_INT(0, b.w.shown());
+  b.run(812, 2500);
+  TEST_ASSERT_TRUE(b.w.stable());
+  TEST_ASSERT_INT_WITHIN(1, 812, b.w.shown());
+}
+
+void test_boot_with_spool_on_scale_uses_saved_zero() {
+  Bench b;
+  b.boot(80000);
+  b.run(812, 3000);
+  TEST_ASSERT_TRUE(b.w.ready());
+  TEST_ASSERT_INT_WITHIN(1, 812, b.w.shown());
+}
+
+void test_boot_drift_is_zeroed() {
+  Bench b;
+  b.boot(80000);
+  b.run(20, 3000);  // Drift seit dem letzten Mal
+  TEST_ASSERT_EQUAL_INT(0, b.w.shown());
+}
+
+void test_spikes_never_reach_the_display() {
+  Bench b;
+  b.boot();
+  b.run(0, 3000);
+  b.run(500, 2500);
+  const int32_t bad[] = {0x7FFFFF, -1, -0x800000, 0, 8000000, -4000000};
+  for (int32_t r : bad) {
+    b.ms += 100;
+    b.w.addSample(b.ms, r, false);
+    TEST_ASSERT_INT_WITHIN(2, 500, b.w.shown());
+    b.run(500, 500);
+    TEST_ASSERT_INT_WITHIN(2, 500, b.w.shown());
+  }
+  TEST_ASSERT_EQUAL_UINT32(3, b.w.badSamples());
+}
+
+void test_removing_spool_never_shows_garbage() {
+  // Der alte Fehler: "65535 g", nachdem die Spule heruntergenommen wurde
+  Bench b;
+  b.boot();
+  b.run(0, 3000);
+  b.run(900, 3000, true);
+  for (int i = 0; i < 80; ++i) {
+    b.run(-1.4f, 100);
+    TEST_ASSERT_TRUE(b.w.shown() >= -2 && b.w.shown() <= 901);
+  }
+  TEST_ASSERT_EQUAL_INT(0, b.w.shown());
+}
+
+void test_not_stable_while_moving() {
+  Bench b;
+  b.boot();
+  b.run(0, 3000);
+  for (int i = 0; i < 40; ++i) {
+    b.run(200 + (i % 2 ? 12 : 0) + i * 3, 100);
+    if (i > 4) TEST_ASSERT_FALSE(b.w.stable());
+  }
+}
+
+void test_tare_waits_for_new_values() {
+  Bench b;
+  b.boot();
+  b.run(0, 3000);
+  b.run(150, 3000);
+  TEST_ASSERT_TRUE(b.w.startTare(b.ms));
+  TEST_ASSERT_FALSE(b.w.startTare(b.ms));
+  TEST_ASSERT_TRUE(Weighing::Outcome::None == b.w.takeOutcome());
+  b.run(150, 2500);
+  TEST_ASSERT_TRUE(Weighing::Outcome::Ok == b.w.takeOutcome());
+  TEST_ASSERT_TRUE(Weighing::Outcome::None == b.w.takeOutcome());
+  TEST_ASSERT_EQUAL_INT(0, b.w.shown());
+  TEST_ASSERT_TRUE(b.w.takeOffsetDirty());
+  b.run(650, 2500);
+  TEST_ASSERT_INT_WITHIN(1, 500, b.w.shown());
+}
+
+void test_tare_fails_when_unsteady() {
+  Bench b;
+  b.boot();
+  b.run(0, 3000);
+  b.w.startTare(b.ms);
+  for (int i = 0; i < 70; ++i) b.run(i % 2 ? 100 : 0, 100);
+  TEST_ASSERT_TRUE(Weighing::Outcome::Unsteady == b.w.takeOutcome());
+}
+
+void test_job_reports_missing_sensor() {
+  Bench b;
+  b.boot();
+  b.run(0, 3000);
+  b.w.startTare(b.ms);
+  b.w.tick(b.ms + 7000);
+  TEST_ASSERT_TRUE(b.w.fault(b.ms + 7000));
+  TEST_ASSERT_TRUE(Weighing::Outcome::NoSensor == b.w.takeOutcome());
+}
+
+void test_calibration() {
+  Bench b;
+  b.boot(0, 300);  // falscher Faktor
+  b.run(0, 3000);
+  b.w.startTare(b.ms);
+  b.run(0, 2500);
+  TEST_ASSERT_TRUE(Weighing::Outcome::Ok == b.w.takeOutcome());
+  TEST_ASSERT_TRUE(b.w.startCalibration(b.ms, 500));
+  b.run(500, 4000);
+  TEST_ASSERT_TRUE(Weighing::Outcome::Ok == b.w.takeOutcome());
+  TEST_ASSERT_FLOAT_WITHIN(1.0f, 430.0f, b.w.factor());
+  b.run(1000, 2500);
+  TEST_ASSERT_INT_WITHIN(2, 1000, b.w.shown());
+}
+
+void test_calibration_without_weight() {
+  Bench b;
+  b.boot();
+  b.run(0, 3000);
+  TEST_ASSERT_FALSE(b.w.startCalibration(b.ms, 0));
+  TEST_ASSERT_TRUE(b.w.startCalibration(b.ms, 500));
+  b.run(0, 3000);
+  TEST_ASSERT_TRUE(Weighing::Outcome::TooLight == b.w.takeOutcome());
+  TEST_ASSERT_FLOAT_WITHIN(0.1f, 430.0f, b.w.factor());
+}
+
+void test_auto_zero_only_without_tag() {
+  Bench b;
+  b.boot();
+  b.run(0, 3000);
+  b.run(3, 6000, true);  // Tag liegt auf: nicht wegnullen
+  TEST_ASSERT_INT_WITHIN(1, 3, b.w.shown());
+  b.run(3, 6000, false);
+  TEST_ASSERT_EQUAL_INT(0, b.w.shown());
+  b.run(-180, 6000, false);  // Schale nach dem Tarieren heruntergenommen
+  TEST_ASSERT_EQUAL_INT(0, b.w.shown());
+  b.run(20, 9000, false);  // echtes Gewicht bleibt
+  TEST_ASSERT_INT_WITHIN(1, 200, b.w.shown());
+}
+
+void test_fast_converter() {
+  Bench b;
+  b.step = 13;  // 80 Werte/s
+  b.boot();
+  b.run(0, 3000);
+  b.run(700, 300);
+  b.run(700, 2500);
+  TEST_ASSERT_TRUE(b.w.stable());
+  TEST_ASSERT_INT_WITHIN(1, 700, b.w.shown());
+}
+
+// ---------------------------------------------------------------- Tags
+const uint8_t A[] = {0x04, 0xa9, 0x9e, 0x3d, 0xc7, 0x2a, 0x81};
+const uint8_t B[] = {0x04, 0x0b, 0xf5, 0x3d, 0xc7, 0x2a, 0x81};
+
+void test_uid_format_matches_spoolman() {
+  TEST_ASSERT_EQUAL_STRING("4:a9:9e:3d:c7:2a:81", TagTracker::format(A, 7).c_str());
+  TEST_ASSERT_EQUAL_STRING("4:b:f5:3d:c7:2a:81", TagTracker::format(B, 7).c_str());
+}
+
+void test_tag_survives_missed_reads() {
+  TagTracker t;
+  TEST_ASSERT_TRUE(TagTracker::Event::Placed == t.seen(0, A, 7));
+  TEST_ASSERT_TRUE(TagTracker::Event::None == t.missed(200));
+  TEST_ASSERT_TRUE(TagTracker::Event::None == t.missed(400));
+  TEST_ASSERT_TRUE(TagTracker::Event::None == t.missed(600));
+  TEST_ASSERT_TRUE(TagTracker::Event::None == t.seen(800, A, 7));
+  TEST_ASSERT_EQUAL_UINT32(1, t.place());
+  t.missed(1000);
+  t.missed(1200);
+  t.missed(1400);
+  TEST_ASSERT_TRUE(TagTracker::Event::Gone == t.missed(1800));
+  TEST_ASSERT_FALSE(t.present());
+  TEST_ASSERT_TRUE(TagTracker::Event::Placed == t.seen(2000, A, 7));
+  TEST_ASSERT_EQUAL_UINT32(2, t.place());
+}
+
+void test_tag_change_and_random_uid() {
+  TagTracker t;
+  t.seen(0, A, 7);
+  TEST_ASSERT_TRUE(TagTracker::Event::None == t.seen(100, B, 7));
+  TEST_ASSERT_TRUE(TagTracker::Event::Placed == t.seen(200, B, 7));
+  TEST_ASSERT_EQUAL_STRING("4:b:f5:3d:c7:2a:81", t.uid().c_str());
+  TagTracker p;
+  const uint8_t phone[] = {0x08, 1, 2, 3};
+  TEST_ASSERT_TRUE(TagTracker::Event::None == p.seen(0, phone, 4));
+}
+
+// ---------------------------------------------------------------- Protokoll
+struct Link {
+  std::vector<std::string> out;
+  std::vector<Command> cmds;
+  bool up = true;
+  Session s{[this](const std::string& m) { if (up) out.push_back(m); return up; },
+            [this](const Command& c) { cmds.push_back(c); }};
+  uint32_t ms = 10000;
+
+  Link() {
+    DeviceInfo i;
+    i.id = "abc";
+    i.fw = "1.0.0";
+    i.boot = 7;
+    s.setInfo(i);
+    DeviceStatus st;
+    st.calibrated = true;
+    s.setStatus(st);
+  }
+  void rx(const std::string& m) { s.text(ms, m.data(), m.size()); }
+  void online() { s.connected(ms); rx("{\"t\":\"welcome\",\"v\":1}"); }
+  void run(int g, bool stable, uint32_t dur) {
+    for (uint32_t t = 0; t < dur; t += 50) { ms += 50; s.weight(ms, g, stable); s.tick(ms); }
+  }
+  std::vector<JsonDocument> of(const char* type) {
+    std::vector<JsonDocument> r;
+    for (auto& m : out) { JsonDocument d; deserializeJson(d, m); if (d["t"] == type) r.push_back(d); }
+    return r;
+  }
+};
+
+void test_hello_first_then_nothing_until_welcome() {
+  Link l;
+  l.s.tagPlaced(l.ms, 1, "4:a");
+  l.s.connected(l.ms);
+  l.run(500, true, 3000);
+  TEST_ASSERT_EQUAL_size_t(1, l.out.size());
+  TEST_ASSERT_EQUAL_size_t(1, l.of("hello").size());
+  TEST_ASSERT_EQUAL_INT(1, l.of("hello")[0]["v"].as<int>());
+  l.rx("{\"t\":\"welcome\",\"v\":1}");
+  TEST_ASSERT_EQUAL_size_t(1, l.of("tag").size());
+  TEST_ASSERT_EQUAL_size_t(1, l.of("measure").size());
+}
+
+void test_measure_repeats_until_ack() {
+  Link l;
+  l.online();
+  l.s.tagPlaced(l.ms, 1, "4:a");
+  l.run(640, false, 2000);
+  TEST_ASSERT_EQUAL_size_t(0, l.of("measure").size());
+  l.run(812, true, 1500);
+  TEST_ASSERT_EQUAL_size_t(1, l.of("measure").size());
+  l.run(812, true, 3000);
+  auto m = l.of("measure");
+  TEST_ASSERT_EQUAL_size_t(2, m.size());
+  TEST_ASSERT_EQUAL_STRING(m[0]["id"], m[1]["id"]);
+  TEST_ASSERT_EQUAL_INT(812, m[1]["g"].as<int>());
+  l.rx(std::string("{\"t\":\"ack\",\"id\":\"") + m[0]["id"].as<std::string>() + "\"}");
+  l.run(812, true, 10000);
+  TEST_ASSERT_EQUAL_size_t(2, l.of("measure").size());
+  TEST_ASSERT_EQUAL_size_t(0, l.s.pendingMeasures());
+}
+
+void test_offline_measure_is_delivered_later() {
+  Link l;
+  l.s.tagPlaced(l.ms, 1, "4:a");
+  l.run(300, true, 2000);
+  l.s.tagGone(l.ms, 1);
+  l.run(0, true, 60000);
+  l.s.tagPlaced(l.ms, 2, "4:b");
+  l.run(700, true, 2000);
+  TEST_ASSERT_EQUAL_size_t(0, l.out.size());
+  l.online();
+  l.s.tick(l.ms);
+  auto m = l.of("measure");
+  TEST_ASSERT_EQUAL_size_t(2, m.size());
+  TEST_ASSERT_EQUAL_STRING("4:a", m[0]["uid"]);
+  TEST_ASSERT_GREATER_OR_EQUAL_INT(60, m[0]["age"].as<int>());
+  TEST_ASSERT_EQUAL_STRING("4:b", m[1]["uid"]);
+}
+
+void test_correction_and_loose_tag() {
+  Link l;
+  l.online();
+  l.s.tagPlaced(l.ms, 1, "4:a");
+  l.run(1, true, 5000);  // nur der Tag
+  TEST_ASSERT_EQUAL_size_t(0, l.of("measure").size());
+  l.run(930, false, 500);
+  l.run(930, true, 1000);  // Hand lag noch drauf
+  l.run(850, false, 500);
+  l.run(850, true, 1000);
+  TEST_ASSERT_EQUAL_INT(930, l.of("measure").back()["g"].as<int>());
+  l.run(850, true, 1500);
+  TEST_ASSERT_EQUAL_INT(850, l.of("measure").back()["g"].as<int>());
+  TEST_ASSERT_EQUAL_size_t(1, l.s.pendingMeasures());
+}
+
+void test_uncalibrated_never_measures() {
+  Link l;
+  l.s.setStatus(DeviceStatus{});
+  l.online();
+  l.s.tagPlaced(l.ms, 1, "4:a");
+  l.run(500, true, 5000);
+  TEST_ASSERT_EQUAL_size_t(0, l.of("measure").size());
+}
+
+void test_show_only_for_current_place() {
+  Link l;
+  l.online();
+  l.s.tagPlaced(l.ms, 4, "4:a");
+  l.rx("{\"t\":\"show\",\"place\":3,\"kind\":\"spool\",\"title\":\"#9\"}");
+  TEST_ASSERT_FALSE(l.s.show(l.ms).active);
+  l.rx("{\"t\":\"show\",\"place\":4,\"kind\":\"spool\",\"title\":\"#25\",\"l1\":\"PLA\"}");
+  TEST_ASSERT_EQUAL_STRING("#25", l.s.show(l.ms).title.c_str());
+  l.s.tagGone(l.ms, 4);
+  TEST_ASSERT_FALSE(l.s.show(l.ms).active);
+  TEST_ASSERT_EQUAL_size_t(1, l.of("tag_gone").size());
+}
+
+void test_prompt_expires() {
+  Link l;
+  l.online();
+  l.rx("{\"t\":\"prompt\",\"title\":\"Tag auflegen\",\"ttl\":2}");
+  TEST_ASSERT_TRUE(l.s.prompt(l.ms).active);
+  l.run(0, true, 2100);
+  TEST_ASSERT_FALSE(l.s.prompt(l.ms).active);
+}
+
+void test_commands() {
+  Link l;
+  l.online();
+  l.rx("{\"t\":\"cmd\",\"id\":\"c1\",\"name\":\"tare\"}");
+  l.rx("{\"t\":\"cmd\",\"id\":\"c2\",\"name\":\"cal_weight\",\"g\":500}");
+  l.rx("{\"t\":\"cmd\",\"id\":\"c3\",\"name\":\"ota\",\"version\":\"1.1.0\",\"path\":\"/device/firmware/x.bin\","
+       "\"size\":1000,\"sha256\":\"ab\"}");
+  TEST_ASSERT_EQUAL_size_t(3, l.cmds.size());
+  TEST_ASSERT_EQUAL_FLOAT(500, l.cmds[1].grams);
+  TEST_ASSERT_EQUAL_UINT32(1000, l.cmds[2].size);
+  l.rx("{\"t\":\"cmd\",\"id\":\"c4\",\"name\":\"tanzen\"}");
+  l.rx("{\"t\":\"cmd\",\"id\":\"c5\",\"name\":\"measure\"}");
+  auto r = l.of("result");
+  TEST_ASSERT_EQUAL_size_t(2, r.size());
+  TEST_ASSERT_FALSE(r[0]["ok"].as<bool>());
+  TEST_ASSERT_FALSE(r[1]["ok"].as<bool>());
+}
+
+void test_garbage_is_ignored() {
+  Link l;
+  l.online();
+  for (const char* m : {"", "{", "[]", "42", "{\"t\":5}", "{\"t\":\"show\"}", "{\"t\":\"cmd\"}", "{\"x\":1}"}) l.rx(m);
+  TEST_ASSERT_TRUE(l.s.online());
+  TEST_ASSERT_EQUAL_size_t(0, l.cmds.size());
+}
+
+void test_weight_is_rate_limited() {
+  Link l;
+  l.online();
+  l.out.clear();
+  for (int i = 0; i < 40; ++i) l.run(i * 10, false, 50);  // 2 s lang ständig neue Werte
+  TEST_ASSERT_LESS_OR_EQUAL_size_t(9, l.of("weight").size());
+  l.run(390, true, 1000);
+  TEST_ASSERT_EQUAL_INT(390, l.of("weight").back()["g"].as<int>());
+  TEST_ASSERT_TRUE(l.of("weight").back()["stable"].as<bool>());
+}
+
+// ---------------------------------------------------------------- Anzeige
+void test_view_priorities() {
+  ViewInput in;
+  in.ready = true;
+  in.wifi = in.server = in.paired = true;
+  in.shown = -3;
+  TEST_ASSERT_EQUAL_STRING("-3 g", buildView(in).big.c_str());
+  in.tag = true;
+  in.place = 2;
+  in.show = Shown{"spool", "#25", "PLA", "Rest 734 g", true, 1, 0};
+  TEST_ASSERT_EQUAL_STRING("Tag erkannt", buildView(in).title.c_str());  // Text zum vorigen Auflegen
+  in.show.place = 2;
+  TEST_ASSERT_EQUAL_STRING("#25", buildView(in).title.c_str());
+  in.prompt = Shown{"prompt", "Tag auflegen", "", "", true, 0, 0};
+  TEST_ASSERT_EQUAL_STRING("Tag auflegen", buildView(in).title.c_str());
+  in.otaPct = 40;
+  TEST_ASSERT_TRUE(View::Mode::Progress == buildView(in).mode);
+}
+
+void test_text_helpers() {
+  TEST_ASSERT_EQUAL_STRING("Gr\x81n", toCp437("Grün").c_str());
+  TEST_ASSERT_EQUAL_STRING("a?b", toCp437("a😀b").c_str());
+  TEST_ASSERT_EQUAL_STRING("abc..", fit("abcdefgh", 5).c_str());
+}
+
+void test_marker_across_chunks() {
+  // Die nackte Kennung (Suchtext im Image selbst) und "SDSDSCALE1" dürfen nicht verwirren
+  const std::string image = std::string("xxSDSCALE1;fw=") + '\0' + "abcSDSDSCALE1;fw=1.2.3;rest";
+  for (size_t step = 1; step < image.size(); ++step) {
+    MarkerScanner m;
+    for (size_t i = 0; i < image.size(); i += step) {
+      m.feed(reinterpret_cast<const uint8_t*>(image.data()) + i, std::min(step, image.size() - i));
+    }
+    TEST_ASSERT_EQUAL_STRING("1.2.3", m.version().c_str());
+  }
+  MarkerScanner foreign;
+  const std::string other = "FilaMan SDSCALE1;fw=;SDSCALE1;fw=1 2;";
+  foreign.feed(reinterpret_cast<const uint8_t*>(other.data()), other.size());
+  TEST_ASSERT_FALSE(foreign.found());
+}
+
+void test_url_and_token() {
+  std::string host;
+  uint16_t port = 0;
+  TEST_ASSERT_TRUE(parseHttpUrl("http://192.168.0.204:8218", host, port));
+  TEST_ASSERT_EQUAL_STRING("192.168.0.204", host.c_str());
+  TEST_ASSERT_EQUAL(8218, port);
+  TEST_ASSERT_TRUE(parseHttpUrl("http://spooldesk.lan/x", host, port));
+  TEST_ASSERT_EQUAL(80, port);
+  for (const char* bad : {"https://a", "http://", "http://a:0", "http://a:99999", "http://a:x", "http://a b", "ws://a", ""}) {
+    TEST_ASSERT_FALSE(parseHttpUrl(bad, host, port));
+  }
+  TEST_ASSERT_TRUE(isHex(std::string(64, 'a'), 64));
+  TEST_ASSERT_FALSE(isHex(std::string(63, 'a') + "g", 64));
+}
+
+int main() {
+  UNITY_BEGIN();
+  RUN_TEST(test_boot_zeroes_and_weighs);
+  RUN_TEST(test_boot_with_spool_on_scale_uses_saved_zero);
+  RUN_TEST(test_boot_drift_is_zeroed);
+  RUN_TEST(test_spikes_never_reach_the_display);
+  RUN_TEST(test_removing_spool_never_shows_garbage);
+  RUN_TEST(test_not_stable_while_moving);
+  RUN_TEST(test_tare_waits_for_new_values);
+  RUN_TEST(test_tare_fails_when_unsteady);
+  RUN_TEST(test_job_reports_missing_sensor);
+  RUN_TEST(test_calibration);
+  RUN_TEST(test_calibration_without_weight);
+  RUN_TEST(test_auto_zero_only_without_tag);
+  RUN_TEST(test_fast_converter);
+  RUN_TEST(test_uid_format_matches_spoolman);
+  RUN_TEST(test_tag_survives_missed_reads);
+  RUN_TEST(test_tag_change_and_random_uid);
+  RUN_TEST(test_hello_first_then_nothing_until_welcome);
+  RUN_TEST(test_measure_repeats_until_ack);
+  RUN_TEST(test_offline_measure_is_delivered_later);
+  RUN_TEST(test_correction_and_loose_tag);
+  RUN_TEST(test_uncalibrated_never_measures);
+  RUN_TEST(test_show_only_for_current_place);
+  RUN_TEST(test_prompt_expires);
+  RUN_TEST(test_commands);
+  RUN_TEST(test_garbage_is_ignored);
+  RUN_TEST(test_weight_is_rate_limited);
+  RUN_TEST(test_view_priorities);
+  RUN_TEST(test_text_helpers);
+  RUN_TEST(test_marker_across_chunks);
+  RUN_TEST(test_url_and_token);
+  return UNITY_END();
+}

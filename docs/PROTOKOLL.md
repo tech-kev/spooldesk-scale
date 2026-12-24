@@ -50,7 +50,7 @@ Nur `http://` wird unterstützt (Heimnetz).
 |---|---|---|
 | `welcome` | `v` | Verbindung angenommen. Erst danach gilt die Waage als verbunden |
 | `ack` | `id` | Messung übernommen (SpoolDesk ist ab jetzt verantwortlich) |
-| `show` | `place`, `kind` (`spool`/`unknown`/`error`), `title`, `l1`, `l2` | Text zum aufliegenden Tag |
+| `show` | `place`, `kind` (`spool`/`unknown`/`error`), `title`, `l1`, `l2` | Text zum aufliegenden Tag. Steht bei `kind: spool` in `l2` genau `Rest <ganze Zahl> g`, zeigt die Waage den Rest groß und ihr Gewicht klein darunter |
 | `prompt` | `title`, `l1`, `l2`, `ttl` (s) | Aufforderung, z. B. „Tag auflegen“. `ttl: 0` löscht sie |
 | `cmd` | `id`, `name`, … | siehe unten |
 

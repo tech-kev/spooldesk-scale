@@ -29,7 +29,26 @@ constexpr uint32_t kOfflineCodeMs = 30000;
 constexpr uint32_t kCodeMs = 120000;
 constexpr int kCodeTries = 5;
 
-WebServer web(80);
+// Der WebServer des Arduino-Kerns bedient nur eine Verbindung zur Zeit und wartet bis zu 5 s, wenn ein Client sich
+// verbindet, aber nichts schickt (Browser öffnen gern solche Verbindungen auf Vorrat). Wartet schon der nächste, ist
+// nach kurzer Zeit Schluss.
+class PoliteWebServer : public WebServer {
+ public:
+  using WebServer::WebServer;
+  void poll() {
+    handleClient();
+    if (_currentStatus == HC_WAIT_READ && millis() - _statusChange > kSilentMs && !_currentClient.available() &&
+        _server.hasClient()) {
+      _currentClient = WiFiClient();
+      _currentStatus = HC_NONE;
+    }
+  }
+
+ private:
+  static constexpr uint32_t kSilentMs = 300;
+};
+
+PoliteWebServer web(80);
 WebSocketsClient ws;
 store::Server server;
 String deviceId;
@@ -440,7 +459,7 @@ void netTask(void*) {
         startSocket();
         diag::step(diag::Net, 7);
       }
-      web.handleClient();
+      web.poll();
       if (wsStarted) ws.loop();
     } else if (session.online()) {
       ws.disconnect();

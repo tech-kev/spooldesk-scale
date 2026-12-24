@@ -605,8 +605,8 @@ void test_marker_across_chunks() {
 void test_url_and_token() {
   std::string host;
   uint16_t port = 0;
-  TEST_ASSERT_TRUE(parseHttpUrl("http://192.168.0.204:8218", host, port));
-  TEST_ASSERT_EQUAL_STRING("192.168.0.204", host.c_str());
+  TEST_ASSERT_TRUE(parseHttpUrl("http://192.168.1.20:8218", host, port));
+  TEST_ASSERT_EQUAL_STRING("192.168.1.20", host.c_str());
   TEST_ASSERT_EQUAL(8218, port);
   TEST_ASSERT_TRUE(parseHttpUrl("http://spooldesk.lan/x", host, port));
   TEST_ASSERT_EQUAL(80, port);

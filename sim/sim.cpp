@@ -161,7 +161,7 @@ int main(int argc, char** argv) {
         in.server = s.online();
         in.paired = paired;
         in.code = paired ? "" : "482913";
-        in.ip = "192.168.0.157";
+        in.ip = "192.168.1.50";
         in.otaPct = otaPct;
         in.show = s.show(ms);
         in.prompt = s.prompt(ms);

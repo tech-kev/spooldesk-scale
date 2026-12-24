@@ -2,6 +2,7 @@
 .vscode/
 sim/build/
 *.bin
+.env
 *.elf
 __pycache__/
 .playwright-mcp/

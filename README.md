@@ -1,14 +1,16 @@
 # SpoolDesk-Waage
 
-Eigene Firmware für die ESP32-Filamentwaage (früher FilaMan), gebaut für [SpoolDesk](https://github.com/tech-kev/spooldesk).
-Die Waage meldet nur noch, **welcher Tag** aufliegt und **wie schwer** es ist. Alles andere (Zuordnung, Spoolman, Texte)
+Firmware für eine ESP32-Filamentwaage mit NFC-Leser, gebaut für [SpoolDesk](https://github.com/tech-kev/spooldesk).
+Sie läuft auf der Hardware von [FilaMan](https://github.com/ManuelW77/Filaman) und ersetzt dessen Firmware.
+
+Die Waage meldet nur, **welcher Tag** aufliegt und **wie schwer** es ist. Alles andere (Zuordnung, Spoolman, Texte)
 macht SpoolDesk. NFC-Tags werden nur gelesen, nie beschrieben.
 
 ![Anzeigen der Waage](screenshots/anzeige.png)
 
 ## Hardware
 
-Unverändert gegenüber FilaMan:
+Aufbau und Verdrahtung wie bei FilaMan:
 
 | Teil | Pins (ESP32 DevKit) |
 |---|---|
@@ -17,7 +19,7 @@ Unverändert gegenüber FilaMan:
 | HX711 | DOUT 16, SCK 17 |
 | Touch-Taster TTP223 (optional, tariert) | 25 |
 
-Der RESET-Eingang des PN532 ist bei der vorhandenen Waage wirkungslos, und IRQ meldet nichts. Bekommt der PN532 einen
+Der RESET-Eingang des PN532 war beim getesteten Aufbau wirkungslos, und IRQ meldete nichts. Bekommt der PN532 einen
 Befehl, während noch eine Antwort ungelesen bereitliegt, hält er SCL fest, bis der Strom weg ist. Display und NFC stehen
 dann still, auch nach jedem Neustart. Die Firmware lässt deshalb nie eine Antwort liegen (`lib/core/src/pn532_link.h`).
 
@@ -31,6 +33,12 @@ dann still, auch nach jedem Neustart. Die Firmware lässt deshalb nie eine Antwo
 
 Klappt etwas nicht, lässt sich jede Firmware per USB einspielen: `pio run -e esp32dev -t upload`.
 
+## Neu einrichten (ohne FilaMan)
+
+1. Mit [PlatformIO](https://platformio.org/) per USB einspielen: `pio run -e esp32dev -t upload`.
+2. Mit dem WLAN **SpoolDesk-Waage** verbinden und dort das eigene WLAN eintragen.
+3. Die Waage zeigt IP und Code. In SpoolDesk unter Einstellungen → Waage koppeln und danach kalibrieren.
+
 ## Updates
 
 Ab dann kommen Updates über SpoolDesk (Einstellungen → Waage). Größe, Prüfsumme und Kennung werden vor dem Aktivieren
@@ -39,7 +47,7 @@ geprüft. Meldet sich die neue Version nicht innerhalb von 10 Minuten bei SpoolD
 Neue Version veröffentlichen: `version` in `platformio.ini` erhöhen, dann
 
 ```
-scripts/release.py ~/projekte/spooldesk
+scripts/release.py <pfad-zu-spooldesk>
 ```
 
 und SpoolDesk committen und deployen.
@@ -51,7 +59,7 @@ pio test -e native      # Wiegelogik, Tag-Erkennung, Protokoll, Anzeige-Entschei
 pio run -e esp32dev     # Firmware bauen
 sim/build.sh            # Simulator: derselbe Code ohne Hardware, Steuerung über stdin
 sim/bilder.py           # Anzeigen nach screenshots/anzeige.png rendern
-python sim/vertrag.py ~/projekte/spooldesk   # Firmware-Kern gegen echtes SpoolDesk (dessen .venv benutzen)
+python sim/vertrag.py <pfad-zu-spooldesk>   # Firmware-Kern gegen echtes SpoolDesk (dessen .venv benutzen)
 ```
 
 - `lib/core` – alles ohne Hardware, getestet
@@ -60,3 +68,15 @@ python sim/vertrag.py ~/projekte/spooldesk   # Firmware-Kern gegen echtes SpoolD
 - [docs/PROTOKOLL.md](docs/PROTOKOLL.md) – verbindliche Absprache zwischen Waage und SpoolDesk
 
 Die Notfallseite unter `http://<waage>/` zeigt den Zustand und nimmt eine Firmware-Datei von Hand an (mit Code vom Display).
+
+## Sicherheit
+
+Die Waage ist für das Heimnetz gedacht und spricht unverschlüsselt mit SpoolDesk. Beim Koppeln bekommt sie einen eigenen
+Schlüssel, den SpoolDesk nur als Prüfsumme speichert. Koppeln und das Einspielen von Hand gehen nur mit dem Code vom
+Display.
+
+## Lizenz
+
+[MIT](LICENSE). Verwendete Bibliotheken: Arduino-Core für ESP32 und arduinoWebSockets (LGPL-2.1), ArduinoJson,
+WiFiManager und HX711 (MIT), Adafruit GFX/SSD1306/PN532/BusIO (BSD/MIT), ESP-IDF (Apache-2.0). `partitions.csv` und die
+Pinbelegung stammen von FilaMan (MIT).

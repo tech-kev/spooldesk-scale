@@ -17,6 +17,10 @@ Unverändert gegenüber FilaMan:
 | HX711 | DOUT 16, SCK 17 |
 | Touch-Taster TTP223 (optional, tariert) | 25 |
 
+Der RESET-Eingang des PN532 ist bei der vorhandenen Waage wirkungslos, und IRQ meldet nichts. Bekommt der PN532 einen
+Befehl, während noch eine Antwort ungelesen bereitliegt, hält er SCL fest, bis der Strom weg ist. Display und NFC stehen
+dann still, auch nach jedem Neustart. Die Firmware lässt deshalb nie eine Antwort liegen (`lib/core/src/pn532_link.h`).
+
 ## Umstieg von FilaMan
 
 1. SpoolDesk mit Unterstützung für die neue Waage deployen.

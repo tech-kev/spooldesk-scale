@@ -228,6 +228,8 @@ void handleInfo() {
   d["raw_bad"] = w.badSamples;
   d["nfc_resets"] = t.resets;
   d["nfc_log"] = t.log;
+  d["tag"] = t.present ? t.uid : "";
+  d["place"] = t.place;
   reply(200, d);
 }
 

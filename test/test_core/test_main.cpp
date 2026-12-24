@@ -12,6 +12,7 @@
 #include "tag_tracker.h"
 #include "view.h"
 #include "boot_policy.h"
+#include "pn532_link.h"
 #include "weighing.h"
 
 void setUp() {}
@@ -247,6 +248,96 @@ void test_tag_change_and_random_uid() {
   TagTracker p;
   const uint8_t phone[] = {0x08, 1, 2, 3};
   TEST_ASSERT_TRUE(TagTracker::Event::None == p.seen(0, phone, 4));
+}
+
+// ---------------------------------------------------------------- NFC-Leser
+// So auf der Waage mitgeschnitten (RDY-Byte vorneweg, danach Füllbytes)
+const uint8_t kVersion[] = {0x01, 0x00, 0x00, 0xff, 0x06, 0xfa, 0xd5, 0x03, 0x32, 0x01, 0x06, 0x07, 0xe8, 0x00, 0x00};
+const uint8_t kRfConfig[] = {0x01, 0x00, 0x00, 0xff, 0x02, 0xfe, 0xd5, 0x33, 0xf8, 0x00};
+const uint8_t kNoTag[] = {0x01, 0x00, 0x00, 0xff, 0x03, 0xfd, 0xd5, 0x4b, 0x00, 0xe0, 0x00, 0xfe, 0xf7, 0x00};
+const uint8_t kAck[] = {0x01, 0x00, 0x00, 0xff, 0x00, 0xff, 0x00};
+
+std::vector<uint8_t> pn532Frame(uint8_t command, const std::vector<uint8_t>& data) {
+  std::vector<uint8_t> f = {0x01, 0x00, 0x00, 0xff, static_cast<uint8_t>(data.size() + 2), 0, 0xd5,
+                            static_cast<uint8_t>(command + 1)};
+  f[5] = static_cast<uint8_t>(-f[4]);
+  uint8_t sum = 0xd5 + f[7];
+  for (uint8_t b : data) {
+    f.push_back(b);
+    sum += b;
+  }
+  f.push_back(static_cast<uint8_t>(-sum));
+  f.push_back(0);
+  return f;
+}
+
+void test_pn532_frames() {
+  const uint8_t* data = nullptr;
+  size_t len = 0;
+  TEST_ASSERT_TRUE(pn532::payload(kVersion, sizeof(kVersion), 0x02, data, len));
+  TEST_ASSERT_EQUAL_UINT(4, len);
+  TEST_ASSERT_EQUAL_HEX8(0x32, data[0]);
+  TEST_ASSERT_TRUE(pn532::payload(kRfConfig, sizeof(kRfConfig), 0x32, data, len));
+  TEST_ASSERT_EQUAL_UINT(0, len);
+  TEST_ASSERT_FALSE(pn532::payload(kRfConfig, sizeof(kRfConfig), 0x02, data, len));  // Antwort auf anderen Befehl
+  TEST_ASSERT_FALSE(pn532::payload(kVersion, 10, 0x02, data, len));                   // abgeschnitten
+  TEST_ASSERT_FALSE(pn532::payload(kAck, sizeof(kAck), 0x02, data, len));
+  uint8_t bad[sizeof(kVersion)];
+  memcpy(bad, kVersion, sizeof(bad));
+  bad[9] ^= 0x10;  // Prüfsumme passt nicht mehr
+  TEST_ASSERT_FALSE(pn532::payload(bad, sizeof(bad), 0x02, data, len));
+  bad[9] ^= 0x10;
+  bad[0] = 0x00;  // noch nicht bereit
+  TEST_ASSERT_FALSE(pn532::payload(bad, sizeof(bad), 0x02, data, len));
+
+  TEST_ASSERT_TRUE(pn532::isAck(kAck, sizeof(kAck)));
+  TEST_ASSERT_FALSE(pn532::isAck(kNoTag, sizeof(kNoTag)));
+}
+
+void test_pn532_target_uid() {
+  uint8_t uid[10];
+  size_t len = 0;
+  TEST_ASSERT_FALSE(pn532::targetUid(kNoTag, sizeof(kNoTag), uid, len));
+  std::vector<uint8_t> d = {1, 1, 0x00, 0x44, 0x00, 7};
+  d.insert(d.end(), A, A + 7);
+  std::vector<uint8_t> f = pn532Frame(0x4a, d);
+  TEST_ASSERT_TRUE(pn532::targetUid(f.data(), f.size(), uid, len));
+  TEST_ASSERT_EQUAL_UINT(7, len);
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(A, uid, 7);
+  // UID-Länge größer als der Rahmen hergibt
+  d[5] = 9;
+  f = pn532Frame(0x4a, d);
+  TEST_ASSERT_FALSE(pn532::targetUid(f.data(), f.size(), uid, len));
+}
+
+void test_pn532_gate_never_sends_onto_an_unread_answer() {
+  using A_ = pn532::Gate::Action;
+  pn532::Gate g;
+  TEST_ASSERT_TRUE(A_::Send == g.next(0, false));
+  // Antwort von vor einem Neustart des ESP32: erst abholen
+  TEST_ASSERT_TRUE(A_::Drain == g.next(0, true));
+  g.drained(false, 0);
+  TEST_ASSERT_TRUE(A_::Send == g.next(0, false));
+
+  // Befehl ordentlich beantwortet
+  g.sent(100);
+  g.answered();
+  TEST_ASSERT_TRUE(A_::Send == g.next(100, false));
+
+  // Host hat aufgegeben, der PN532 arbeitet noch: warten, bis seine Antwort da ist, und sie abholen
+  g.sent(1000);
+  TEST_ASSERT_TRUE(A_::Wait == g.next(1300, false));
+  TEST_ASSERT_TRUE(A_::Drain == g.next(1400, true));
+  g.drained(true, 1400);  // nur das ACK, die Antwort kommt noch
+  TEST_ASSERT_TRUE(A_::Wait == g.next(1500, false));
+  TEST_ASSERT_TRUE(A_::Drain == g.next(1600, true));
+  g.drained(false, 1600);
+  TEST_ASSERT_TRUE(A_::Send == g.next(1600, false));
+
+  // Kommt nie eine Antwort, hat der PN532 den Befehl nicht angenommen
+  g.sent(5000);
+  TEST_ASSERT_TRUE(A_::Wait == g.next(5000 + pn532::Gate::kBusyMs - 1, false));
+  TEST_ASSERT_TRUE(A_::Send == g.next(5000 + pn532::Gate::kBusyMs, false));
 }
 
 // ---------------------------------------------------------------- Protokoll
@@ -503,6 +594,9 @@ int main() {
   RUN_TEST(test_uid_format_matches_spoolman);
   RUN_TEST(test_tag_survives_missed_reads);
   RUN_TEST(test_tag_change_and_random_uid);
+  RUN_TEST(test_pn532_frames);
+  RUN_TEST(test_pn532_target_uid);
+  RUN_TEST(test_pn532_gate_never_sends_onto_an_unread_answer);
   RUN_TEST(test_hello_first_then_nothing_until_welcome);
   RUN_TEST(test_measure_repeats_until_ack);
   RUN_TEST(test_offline_measure_is_delivered_later);

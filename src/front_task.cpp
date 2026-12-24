@@ -7,6 +7,7 @@
 
 #include "config.h"
 #include "diag.h"
+#include "pn532_link.h"
 #include "screen.h"
 #include "shared.h"
 #include "tag_tracker.h"
@@ -20,6 +21,7 @@ constexpr uint32_t kRedrawMs = 80;
 constexpr uint32_t kNfcLatestMs = 15000;  // so lange wartet der NFC-Leser höchstens auf das WLAN
 constexpr uint32_t kNfcAfterWifiMs = 3000;  // erst steht die Anzeige (z. B. der Kopplungscode), dann kommt der NFC-Leser
 constexpr int kNfcMaxBlocks = 2;  // so oft darf der NFC-Leser den Bus blockieren, dann bleibt er bis zum Neustart aus
+constexpr uint8_t kNfcRetries = 4;  // Suchversuche je Abfrage, ohne Tag rund 40 ms
 constexpr uint32_t kRefreshMs = 20000;  // Display ab und zu komplett neu, falls es eine Störung abbekommen hat
 
 Adafruit_SSD1306 oled(128, 64, &Wire, -1, 400000, 100000);
@@ -50,20 +52,101 @@ bool note(uint8_t step, const char* what, uint32_t since, bool ok) {
   return busIdle();
 }
 
-// Ablauf und Pause wie bei FilaMan: Direkt nach dem Aufwecken verträgt der PN532 keinen weiteren Befehl.
+// Jeder Befehl an den PN532 läuft hierüber, siehe pn532_link.h: nie ein Befehl auf eine ungelesene Antwort
+pn532::Gate gate;
+uint8_t frame[64];  // größer als jede Antwort, die die Waage anfordert. Zu viel lesen schadet nicht.
+
+bool nfcReady() {
+  if (Wire.requestFrom(static_cast<uint8_t>(PN532_I2C_ADDRESS), static_cast<uint8_t>(1)) != 1) return false;
+  return Wire.read() == PN532_I2C_READY;
+}
+
+size_t nfcRead() {
+  const size_t n = Wire.requestFrom(static_cast<uint8_t>(PN532_I2C_ADDRESS), static_cast<uint8_t>(sizeof(frame)));
+  for (size_t i = 0; i < n; ++i) frame[i] = Wire.read();
+  return n;
+}
+
+// false = der PN532 liefert ständig neue Rahmen, dann besser keinen Befehl schicken
+bool nfcSettle() {
+  const uint32_t start = millis();
+  while (millis() - start < 2 * pn532::Gate::kBusyMs) {
+    switch (gate.next(millis(), nfcReady())) {
+      case pn532::Gate::Action::Send:
+        return true;
+      case pn532::Gate::Action::Drain: {
+        const size_t n = nfcRead();
+        const bool ack = pn532::isAck(frame, n);
+        gate.drained(ack, millis());
+        if (nfcLog.size() < 600) nfcLog += ack ? "drain ack; " : "drain; ";
+        break;
+      }
+      case pn532::Gate::Action::Wait:
+        delay(5);
+        break;
+    }
+  }
+  return false;
+}
+
+// Schickt einen Befehl und liest die Antwort ganz nach frame. Liefert die gelesene Länge, 0 = keine Antwort
+size_t nfcCommand(uint8_t* cmd, uint8_t len, uint16_t timeout = 100) {
+  if (!nfcSettle()) return 0;
+  gate.sent(millis());
+  if (!nfc.sendCommandCheckAck(cmd, len, timeout)) return 0;
+  const size_t n = nfcRead();
+  gate.answered();
+  return n;
+}
+
+bool nfcVersion() {
+  uint8_t cmd[] = {PN532_COMMAND_GETFIRMWAREVERSION};
+  const uint8_t* data = nullptr;
+  size_t len = 0;
+  return pn532::payload(frame, nfcCommand(cmd, sizeof(cmd)), cmd[0], data, len) && len == 4;
+}
+
+bool nfcCall(uint8_t* cmd, uint8_t len) {
+  const uint8_t* data = nullptr;
+  size_t n = 0;
+  return pn532::payload(frame, nfcCommand(cmd, len), cmd[0], data, n);
+}
+
+// Sucht einmal nach einem Tag. Mit begrenzten Versuchen antwortet der PN532 immer, bevor die Waage aufgibt, und
+// sucht nicht unbemerkt weiter. -1 = keine Antwort, 0 = kein Tag, 1 = Tag
+int nfcPoll(uint8_t* uid, size_t& len) {
+  uint8_t cmd[] = {PN532_COMMAND_INLISTPASSIVETARGET, 1, PN532_MIFARE_ISO14443A};
+  const size_t n = nfcCommand(cmd, sizeof(cmd), 250);
+  if (!n) return -1;
+  if (pn532::targetUid(frame, n, uid, len)) return 1;
+  const uint8_t* data = nullptr;
+  size_t l = 0;
+  return pn532::payload(frame, n, cmd[0], data, l) ? 0 : -1;
+}
+
+// Pause nach dem Aufwecken wie bei FilaMan: Sie steckt in nfcSettle(), denn ob begin() die Antwort auf SAMConfig
+// gelesen hat, verrät es nicht.
 bool startNfc() {
   uint32_t t = millis();
   diag::step(diag::Front, 10);
-  const bool begun = nfc.begin();
-  if (!note(11, "begin", t, begun) || !begun) return false;
-  delay(1000);
-  if (!note(12, "pause", t, true)) return false;
+  // Der PN532 lief über einen Neustart des ESP32 hinweg weiter, von vorher kann noch eine Antwort bereitliegen
+  bool ok = nfcSettle();
+  if (ok) {
+    gate.sent(millis());
+    ok = nfc.begin();
+  }
+  if (!note(11, "begin", t, ok) || !ok) return false;
   t = millis();
-  const uint32_t version = nfc.getFirmwareVersion();
-  if (!note(13, "version", t, version != 0) || version == 0) return false;
+  ok = nfcVersion();
+  if (!note(13, "version", t, ok) || !ok) return false;
   t = millis();
-  const bool sam = nfc.SAMConfig();
-  return note(14, "sam", t, sam);
+  uint8_t sam[] = {PN532_COMMAND_SAMCONFIGURATION, 0x01, 0x14, 0x01};
+  ok = nfcCall(sam, sizeof(sam));
+  if (!note(14, "sam", t, ok) || !ok) return false;
+  t = millis();
+  uint8_t retries[] = {PN532_COMMAND_RFCONFIGURATION, 5, 0xFF, 0x01, kNfcRetries};
+  ok = nfcCall(retries, sizeof(retries));
+  return note(15, "retries", t, ok) && ok;
 }
 
 void startBus() {
@@ -89,7 +172,8 @@ void startBus() {
   Wire.begin(PIN_SDA, PIN_SCL, 100000);
 }
 
-// Hält der PN532 den Takt fest, hilft nur sein Reset-Eingang (falls angeschlossen) oder Strom weg
+// Hält der PN532 den Takt fest, hilft nur sein Reset-Eingang oder Strom weg. Auf der Waage ist der Reset-Eingang nicht
+// angeschlossen, das Umschalten schadet aber nicht.
 void recoverBus() {
   Wire.end();
   digitalWrite(PIN_PN532_RESET, LOW);
@@ -169,20 +253,19 @@ void frontTask(void*) {
     }
 
     if (nfcOk && ms - lastPoll >= (tracker.present() ? kPollTagMs : kPollIdleMs)) {
-      // Der Treiber kopiert so viele Bytes, wie das Längenfeld der Antwort behauptet (bei Störungen bis 255).
-      static uint8_t uid[256];
-      uint8_t len = 0;
-      const bool hit = nfc.readPassiveTargetID(PN532_MIFARE_ISO14443A, uid, &len, 250);
+      uint8_t uid[10];
+      size_t len = 0;
+      const int hit = nfcPoll(uid, len);
       ms = millis();
       lastPoll = ms;
-      if (hit && TagTracker::usable(uid, len)) tracker.seen(ms, uid, len);
+      if (hit == 1 && TagTracker::usable(uid, len)) tracker.seen(ms, uid, len);
       else tracker.missed(ms);
-      if (hit) lastHealth = ms;  // Leser lebt offensichtlich
+      if (hit >= 0) lastHealth = ms;  // Leser antwortet
     }
 
     if (nfcStarted && oledOk && blocks < kNfcMaxBlocks && ms - lastHealth >= kHealthMs) {
       lastHealth = ms;
-      if (nfcOk && nfc.getFirmwareVersion() != 0) {
+      if (nfcOk && nfcVersion()) {
         failures = 0;
       } else if (!nfcOk || ++failures >= 2) {
         if (failures >= 4) {

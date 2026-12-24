@@ -1,5 +1,23 @@
 #include "view.h"
 
+namespace {
+// SpoolDesk schickt den Rest einer Spule als Text "Rest 612 g" (docs/PROTOKOLL.md kennt dafür kein eigenes Feld)
+bool restGrams(const std::string& s, std::string& grams) {
+  static const std::string kPre = "Rest ", kPost = " g";
+  if (s.size() <= kPre.size() + kPost.size() || s.compare(0, kPre.size(), kPre) != 0 ||
+      s.compare(s.size() - kPost.size(), kPost.size(), kPost) != 0) {
+    return false;
+  }
+  grams = s.substr(kPre.size(), s.size() - kPre.size() - kPost.size());
+  const size_t first = grams[0] == '-' ? 1 : 0;
+  if (first == grams.size()) return false;
+  for (size_t i = first; i < grams.size(); ++i) {
+    if (grams[i] < '0' || grams[i] > '9') return false;
+  }
+  return true;
+}
+}  // namespace
+
 View buildView(const ViewInput& in) {
   View v;
   v.wifi = in.wifi;
@@ -75,6 +93,12 @@ View buildView(const ViewInput& in) {
       v.l1 = in.show.l1;
       v.l2 = in.show.l2;
       v.alert = in.show.kind != "spool";
+      // Restgewicht groß, das Gewicht auf der Waage klein darunter
+      std::string rest;
+      if (in.show.kind == "spool" && restGrams(in.show.l2, rest)) {
+        v.l2 = "Waage " + v.big;
+        v.big = rest + " g";
+      }
     } else if (in.server) {
       v.title = "Tag erkannt";
       v.l1 = "Einen Moment";

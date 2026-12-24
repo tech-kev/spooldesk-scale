@@ -1,5 +1,7 @@
 #include "screen.h"
 
+#include <cmath>
+
 namespace {
 constexpr int kW = 128, kH = 64;
 
@@ -25,12 +27,17 @@ void weight(Adafruit_GFX& g, const std::string& big, int y, int size) {
 }
 
 void icons(Adafruit_GFX& g, const View& v) {
-  // WLAN: drei Balken, SpoolDesk: Punkt im Kreis; durchgestrichen, wenn es fehlt
-  const int x = 100, y = 2;
-  g.fillRect(x, y + 7, 2, 3, 1);
-  g.fillRect(x + 3, y + 4, 2, 6, 1);
-  g.fillRect(x + 6, y + 1, 2, 9, 1);
-  if (!v.wifi) g.drawLine(x - 2, y + 11, x + 9, y, 1);
+  // WLAN: Punkt mit drei Bögen, SpoolDesk: Punkt im Kreis; durchgestrichen, wenn es fehlt
+  const int wx = 101, wy = 12;
+  g.fillRect(wx - 1, wy - 1, 2, 2, 1);
+  for (int r : {4, 7, 10}) {
+    for (int a = 45; a <= 135; a += 3) {
+      const float rad = a * 3.14159265f / 180;
+      g.drawPixel(wx + static_cast<int>(std::lround(r * std::cos(rad))),
+                  wy - static_cast<int>(std::lround(r * std::sin(rad))), 1);
+    }
+  }
+  if (!v.wifi) g.drawLine(wx - 8, wy, wx + 8, wy - 11, 1);
   const int cx = 119, cy = 7;
   g.drawCircle(cx, cy, 5, 1);
   if (v.server) g.fillCircle(cx, cy, 2, 1);

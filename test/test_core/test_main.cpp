@@ -555,6 +555,31 @@ void test_view_priorities() {
   TEST_ASSERT_TRUE(View::Mode::Progress == buildView(in).mode);
 }
 
+void test_view_rest_big_weight_small() {
+  ViewInput in;
+  in.ready = true;
+  in.wifi = in.server = in.paired = true;
+  in.shown = 843;
+  in.tag = true;
+  in.place = 1;
+  in.show = Shown{"spool", "#25", "PLA", "Rest 612 g", true, 1, 0};
+  View v = buildView(in);
+  TEST_ASSERT_EQUAL_STRING("612 g", v.big.c_str());
+  TEST_ASSERT_EQUAL_STRING("PLA", v.l1.c_str());
+  TEST_ASSERT_EQUAL_STRING("Waage 843 g", v.l2.c_str());
+  in.show.l2 = "Rest -5 g";  // Spoolman kennt auch negative Reste
+  TEST_ASSERT_EQUAL_STRING("-5 g", buildView(in).big.c_str());
+  // Anderer Text von SpoolDesk: Gewicht bleibt groß, Text unverändert
+  for (const char* other : {"wird gewogen", "Inventur: 612 g", "Rest 6x2 g", "Rest  g", "Rest 612"}) {
+    in.show.l2 = other;
+    v = buildView(in);
+    TEST_ASSERT_EQUAL_STRING("843 g", v.big.c_str());
+    TEST_ASSERT_EQUAL_STRING(other, v.l2.c_str());
+  }
+  in.show = Shown{"error", "Alter Tag", "x", "Rest 612 g", true, 1, 0};  // nur bei Spulen
+  TEST_ASSERT_EQUAL_STRING("843 g", buildView(in).big.c_str());
+}
+
 void test_text_helpers() {
   TEST_ASSERT_EQUAL_STRING("Gr\x81n", toCp437("Grün").c_str());
   TEST_ASSERT_EQUAL_STRING("a?b", toCp437("a😀b").c_str());
@@ -629,6 +654,7 @@ int main() {
   RUN_TEST(test_weight_is_rate_limited);
   RUN_TEST(test_status_is_sent_when_health_changes);
   RUN_TEST(test_view_priorities);
+  RUN_TEST(test_view_rest_big_weight_small);
   RUN_TEST(test_text_helpers);
   RUN_TEST(test_marker_across_chunks);
   RUN_TEST(test_url_and_token);

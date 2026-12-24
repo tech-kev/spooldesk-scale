@@ -19,11 +19,11 @@
 #include "session.h"
 #include "shared.h"
 #include "store.h"
+#include "wifi_retry.h"
 
 namespace {
 constexpr uint32_t kPortalAfterMs = 120000;     // so lange nach dem Start auf das bekannte WLAN warten
 constexpr uint32_t kPortalSeconds = 180;
-constexpr uint32_t kRejoinMs = 60000;
 constexpr uint32_t kGiveUpMs = 35UL * 60000;    // länger als Messungen aufgehoben werden
 constexpr uint32_t kOfflineCodeMs = 30000;
 constexpr uint32_t kCodeMs = 120000;
@@ -360,17 +360,19 @@ bool haveCredentials() {
 
 void watchWifi(uint32_t ms) {
   static bool ever = false;
-  static uint32_t lostSince = 0, lastJoin = 0;
+  static uint32_t lostSince = 0, lastJoin = 0, tries = 0;
   if (WiFi.status() == WL_CONNECTED) {
     ever = true;
     lostSince = 0;
+    tries = 0;
     return;
   }
   if (!lostSince) lostSince = lastJoin = ms ? ms : 1;
   const uint32_t gone = ms - lostSince;
   if (!ever && gone > kPortalAfterMs) runPortal();
   if (gone > kGiveUpMs) ESP.restart();
-  if (ms - lastJoin > kRejoinMs) {
+  if (ms - lastJoin > rejoinDelayMs(tries)) {
+    ++tries;
     lastJoin = ms;
     WiFi.disconnect();
     WiFi.begin();

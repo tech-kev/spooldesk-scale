@@ -13,6 +13,7 @@
 #include "view.h"
 #include "boot_policy.h"
 #include "heartbeat.h"
+#include "wifi_retry.h"
 #include "pn532_link.h"
 #include "weighing.h"
 
@@ -191,6 +192,14 @@ void test_heartbeat() {
   TEST_ASSERT_FALSE(stalled(130000, 10001, 120000));
   TEST_ASSERT_TRUE(stalled(130002, 10001, 120000));
   TEST_ASSERT_FALSE(stalled(0x10, 0xFFFFFFF1u, 120000));  // millis() läuft nach 49 Tagen über
+}
+
+void test_wifi_rejoin_backs_off() {
+  TEST_ASSERT_EQUAL_UINT32(5000, rejoinDelayMs(0));  // abgelehnte Anmeldung nach Stromausfall: gleich nochmal
+  TEST_ASSERT_EQUAL_UINT32(10000, rejoinDelayMs(1));
+  TEST_ASSERT_EQUAL_UINT32(40000, rejoinDelayMs(3));
+  TEST_ASSERT_EQUAL_UINT32(60000, rejoinDelayMs(4));
+  TEST_ASSERT_EQUAL_UINT32(60000, rejoinDelayMs(1000));
 }
 
 void test_auto_zero_only_without_tag() {
@@ -599,6 +608,7 @@ int main() {
   RUN_TEST(test_noisy_sensor_does_not_block_boot);
   RUN_TEST(test_boot_policy);
   RUN_TEST(test_heartbeat);
+  RUN_TEST(test_wifi_rejoin_backs_off);
   RUN_TEST(test_auto_zero_only_without_tag);
   RUN_TEST(test_fast_converter);
   RUN_TEST(test_uid_format_matches_spoolman);

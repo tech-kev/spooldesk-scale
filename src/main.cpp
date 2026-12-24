@@ -30,7 +30,7 @@ void setup() {
 
   gScaleCommands = xQueueCreate(4, sizeof(ScaleCommand));
   gScaleResults = xQueueCreate(8, sizeof(ScaleResult));
-  esp_task_wdt_init(15, true);
+  esp_task_wdt_init(60, true);  // ein blockierter I²C-Bus bremst jeden Zugriff auf rund 1 s
 
   if (!gSafeMode) xTaskCreatePinnedToCore(scaleTask, "scale", 6144, nullptr, 3, nullptr, 1);
   xTaskCreatePinnedToCore(frontTask, "front", 8192, nullptr, 2, nullptr, 1);

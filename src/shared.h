@@ -34,6 +34,7 @@ struct TagSnap {
   bool present = false, nfcOk = false;
   std::string uid;
   uint32_t place = 0, resets = 0;
+  std::string log;  // Verlauf des letzten NFC-Starts, für /info
 };
 
 struct NetSnap {

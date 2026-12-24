@@ -9,5 +9,6 @@ void step(Task task, uint8_t step);
 void bootCheck();         // ganz am Anfang von setup(), vor allen step()-Aufrufen
 bool crashed();           // letzter Lauf endete mit Absturz, Watchdog oder Unterspannung
 const char* resetReason();
-String report();          // letzter Absturz, leer = keiner bekannt
+String report();          // erster Absturz der letzten Serie, leer = keiner bekannt
+void settled();           // Start gelungen, der nächste Absturz beginnt eine neue Serie
 }  // namespace diag

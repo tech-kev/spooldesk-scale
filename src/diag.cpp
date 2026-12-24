@@ -74,6 +74,14 @@ const char* resetReason() {
   }
 }
 
+void settled() {
+  Preferences p;
+  if (p.begin("sddiag", false)) {
+    if (p.getBool("series", false)) p.putBool("series", false);
+    p.end();
+  }
+}
+
 bool crashed() { return crashed_; }
 String report() { return report_; }
 
@@ -101,7 +109,12 @@ void bootCheck() {
       }
     }
     if (p.begin("sddiag", false)) {
-      p.putString("crash", report_);
+      if (p.getBool("series", false) && p.isKey("crash")) {
+        report_ = p.getString("crash", "");
+      } else {
+        p.putString("crash", report_);
+        p.putBool("series", true);
+      }
       p.end();
     }
   } else if (p.begin("sddiag", true)) {

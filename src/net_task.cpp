@@ -227,6 +227,7 @@ void handleInfo() {
   d["heap_min"] = ESP.getMinFreeHeap();
   d["raw_bad"] = w.badSamples;
   d["nfc_resets"] = t.resets;
+  d["nfc_log"] = t.log;
   reply(200, d);
 }
 

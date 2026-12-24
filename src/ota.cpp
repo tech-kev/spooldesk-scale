@@ -116,6 +116,7 @@ void tick(uint32_t ms) {
       p.putUInt("starts", 0);
       p.end();
     }
+    diag::settled();
   }
   if (pending_ && ms > kConfirmMs) rollback();
 }
